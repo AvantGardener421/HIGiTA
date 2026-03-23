@@ -25,9 +25,12 @@ def train_one_epoch(model, loader, optimizer, scaler, cfg, device):
         "loss_rhat": 0.0,
         "loss_u": 0.0,
     }
+    print('0')
     optimizer.zero_grad(set_to_none=True)
+    print('1')
 
     for i, batch in enumerate(loader):
+        print('2')
         batch = to_device(batch, device)
         with autocast(enabled=cfg["amp"]):
             outputs = model(

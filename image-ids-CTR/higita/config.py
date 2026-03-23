@@ -12,7 +12,7 @@ def build_config():
         "charset_name": "3755",
         "profile": "conservative",  # conservative | aggressive
         "device": "cuda",
-        "num_workers": 64,
+        "num_workers": 8,
         "image_size": 128,
         "max_stroke_len": 50,
         "max_radical_len": 50,

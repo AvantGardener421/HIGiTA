@@ -2,7 +2,9 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 
 from data.lmdbReader import lmdbDataset, resizeNormalize
-
+from pathlib import Path
+from tqdm import tqdm
+import pickle
 
 class HiGITADataset(Dataset):
     def __init__(
@@ -20,6 +22,7 @@ class HiGITADataset(Dataset):
         max_radical_len=50,
         max_stroke_len=50,
     ):
+        self.lmdb_root = lmdb_root
         self.inner = lmdbDataset(lmdb_root, resizeNormalize((image_size, image_size)))
         self.allowed = set(split_chars)
         self.char2id = char2id
@@ -33,11 +36,35 @@ class HiGITADataset(Dataset):
         self.max_stroke_len = max_stroke_len
 
         self.indices = []
-        for i in range(len(self.inner)):
-            _, label, _ = self.inner[i]
-            ch = label.replace("$", "")
-            if ch in self.allowed and ch in self.char2id and ch in self.radical_map and ch in self.stroke_map:
-                self.indices.append(i)
+        lmdb_name = Path(lmdb_root).stem                    # train 或 test
+        cache_dir = Path(lmdb_root).parent / "indices_cache"
+        cache_dir.mkdir(exist_ok=True, parents=True)
+        
+        cache_path = cache_dir / f"indices_{lmdb_name}_{len(self.allowed)}_seen3000.pkl"
+        
+        if cache_path.exists():
+            with open(cache_path, "rb") as f:
+                self.indices = pickle.load(f)
+            print(f"✅ 已加载缓存 indices: {len(self.indices)} 条 | {cache_path.name}")
+        else:
+            print(f"🔄 首次构建 indices（仅这一次，会慢几分钟）...")
+            self.indices = []
+            for i in tqdm(range(len(self.inner)), desc=f"过滤 {lmdb_name}"):
+                try:
+                    _, label, _ = self.inner[i]
+                    ch = label.replace("$", "")
+                    if (ch in self.allowed and 
+                        ch in self.char2id and 
+                        ch in self.radical_map and 
+                        ch in self.stroke_map):
+                        self.indices.append(i)
+                except Exception as e:
+                    continue  # 跳过坏样本
+            
+            # 保存缓存
+            with open(cache_path, "wb") as f:
+                pickle.dump(self.indices, f)
+            print(f"✅ 缓存已保存: {cache_path}")
 
     def __len__(self):
         return len(self.indices)

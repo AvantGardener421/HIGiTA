@@ -11,3 +11,10 @@ checkpoint
 scripts
 .idea
 .DS_Store
+image-ids-CTR/datasets/HWDB1.1-webdataset
+image-ids-CTR/datasets/hwdb-test/
+image-ids-CTR/docs/
+image-ids-CTR/datasets/HWDB1.1-webdataset.zip
+image-ids-CTR/history/0320_hwdb_1st_try/
+ms-python.python-2022.8.1.vsix
+image-ids-CTR/screenlog*
