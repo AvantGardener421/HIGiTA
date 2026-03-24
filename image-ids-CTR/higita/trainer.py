@@ -1,7 +1,12 @@
+import logging
+import time
+
 import torch
 from torch.cuda.amp import autocast, GradScaler
 
 from .losses import higita_loss
+
+logger = logging.getLogger(__name__)
 
 
 def to_device(batch, device):
@@ -16,8 +21,10 @@ def to_device(batch, device):
 
 def train_one_epoch(model, loader, optimizer, scaler, cfg, device):
     model.train()
+    t0 = time.perf_counter()
     total_loss = 0.0
     step = 0
+    n_samples = 0
     loss_terms_sum = {
         "loss_s": 0.0,
         "loss_shat": 0.0,
@@ -25,12 +32,19 @@ def train_one_epoch(model, loader, optimizer, scaler, cfg, device):
         "loss_rhat": 0.0,
         "loss_u": 0.0,
     }
-    print('0')
     optimizer.zero_grad(set_to_none=True)
-    print('1')
+
+    n_batches = len(loader)
+    raw_every = cfg.get("train_log_every_batches")
+    if raw_every is None:
+        log_every = max(1, n_batches // 1000) if n_batches else 1
+    elif raw_every <= 0:
+        log_every = 0
+    else:
+        log_every = int(raw_every)
 
     for i, batch in enumerate(loader):
-        print('2')
+        n_samples += int(batch["images"].shape[0])
         batch = to_device(batch, device)
         with autocast(enabled=cfg["amp"]):
             outputs = model(
@@ -61,12 +75,44 @@ def train_one_epoch(model, loader, optimizer, scaler, cfg, device):
         for k in loss_terms_sum.keys():
             loss_terms_sum[k] += float(loss_terms[k])
 
-    denom = float(max(len(loader), 1))
+        if log_every and (
+            i == 0 or (i + 1) % log_every == 0 or i == n_batches - 1
+        ):
+            elapsed_p = time.perf_counter() - t0
+            run_loss = total_loss / float(i + 1)
+            run_sps = float(n_samples) / max(elapsed_p, 1e-9)
+            logger.info(
+                "train progress | batch %d/%d | optimizer_steps=%d | loss %.4f | %.1f samp/s",
+                i + 1,
+                n_batches,
+                step,
+                run_loss,
+                run_sps,
+            )
+
+    denom = float(max(n_batches, 1))
     avg_terms = {}
     for k, v in loss_terms_sum.items():
         avg_terms[k] = v / denom
     avg_terms["loss"] = total_loss / denom
     avg_terms["optimizer_steps"] = step
+    elapsed = time.perf_counter() - t0
+    samp_s = float(n_samples) / max(elapsed, 1e-9)
+    logger.info(
+        "train_one_epoch | batches=%d optimizer_steps=%d samples=%d | %.1fs | "
+        "loss %.4f (s %.4f, sh %.4f, r %.4f, rh %.4f, u %.4f) | %.1f samp/s",
+        len(loader),
+        step,
+        n_samples,
+        elapsed,
+        avg_terms["loss"],
+        avg_terms["loss_s"],
+        avg_terms["loss_shat"],
+        avg_terms["loss_r"],
+        avg_terms["loss_rhat"],
+        avg_terms["loss_u"],
+        samp_s,
+    )
     return avg_terms
 
 

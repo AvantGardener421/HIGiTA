@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import os
 import random
 import time
@@ -20,6 +21,18 @@ from higita.lexicon import (
 from higita.model import HiGITAModel
 from higita.split import ensure_split
 from higita.trainer import build_class_text_bank, evaluate_top1, make_scaler, train_one_epoch
+
+logger = logging.getLogger(__name__)
+
+
+def _setup_logging():
+    if logging.root.handlers:
+        return
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
 
 
 def set_seed(seed):
@@ -132,6 +145,7 @@ def main():
         cfg["device"] = args.device
 
     os.makedirs(cfg["save_dir"], exist_ok=True)
+    _setup_logging()
     log_path = os.path.join(cfg["save_dir"], "train_log.jsonl")
     set_seed(cfg["seed"])
     device = torch.device(cfg["device"] if torch.cuda.is_available() else "cpu")
@@ -245,47 +259,46 @@ def main():
     )
 
     best_unseen = -1.0
-    for epoch in range(cfg["epochs"]):
-        epoch_start = time.time()
-        train_start = time.time()
-        train_stats = train_one_epoch(model, train_loader, optimizer, scaler, cfg, device)
-        train_time_s = time.time() - train_start
+    with open(log_path, "a", encoding="utf-8", buffering=1) as logf:
+        for epoch in range(cfg["epochs"]):
+            epoch_start = time.time()
+            train_start = time.time()
+            train_stats = train_one_epoch(model, train_loader, optimizer, scaler, cfg, device)
+            train_time_s = time.time() - train_start
 
-        eval_start = time.time()
-        unseen_class_ids, unseen_text_bank = build_class_text_bank(model, unseen_items, device)
-        rare_class_ids, rare_text_bank = build_class_text_bank(model, rare_items, device)
-        unseen_acc = evaluate_top1(model, unseen_loader, unseen_class_ids, unseen_text_bank, device)
-        rare_acc = evaluate_top1(model, rare_loader, rare_class_ids, rare_text_bank, device)
-        eval_time_s = time.time() - eval_start
-        epoch_time_s = time.time() - epoch_start
-        lr = optimizer.param_groups[0]["lr"]
-        throughput = float(len(train_set)) / max(train_time_s, 1e-6)
+            eval_start = time.time()
+            unseen_class_ids, unseen_text_bank = build_class_text_bank(model, unseen_items, device)
+            rare_class_ids, rare_text_bank = build_class_text_bank(model, rare_items, device)
+            unseen_acc = evaluate_top1(model, unseen_loader, unseen_class_ids, unseen_text_bank, device)
+            rare_acc = evaluate_top1(model, rare_loader, rare_class_ids, rare_text_bank, device)
+            eval_time_s = time.time() - eval_start
+            epoch_time_s = time.time() - epoch_start
+            lr = optimizer.param_groups[0]["lr"]
+            throughput = float(len(train_set)) / max(train_time_s, 1e-6)
 
-        log_record = {
-            "epoch": epoch + 1,
-            "epochs": cfg["epochs"],
-            "lr": lr,
-            "loss": train_stats["loss"],
-            "loss_s": train_stats["loss_s"],
-            "loss_shat": train_stats["loss_shat"],
-            "loss_r": train_stats["loss_r"],
-            "loss_rhat": train_stats["loss_rhat"],
-            "loss_u": train_stats["loss_u"],
-            "optimizer_steps": train_stats["optimizer_steps"],
-            "unseen_top1": unseen_acc,
-            "rare_unseen_top1": rare_acc,
-            "train_time_s": train_time_s,
-            "eval_time_s": eval_time_s,
-            "epoch_time_s": epoch_time_s,
-            "samples_per_sec": throughput,
-        }
-        print(
-            (
-                "epoch {}/{} | lr {:.2e} | loss {:.4f} "
-                "(s {:.4f}, sh {:.4f}, r {:.4f}, rh {:.4f}, u {:.4f}) | "
-                "unseen {:.4f} | rare {:.4f} | "
-                "train {:.1f}s eval {:.1f}s total {:.1f}s | {:.1f} samp/s"
-            ).format(
+            log_record = {
+                "epoch": epoch + 1,
+                "epochs": cfg["epochs"],
+                "lr": lr,
+                "loss": train_stats["loss"],
+                "loss_s": train_stats["loss_s"],
+                "loss_shat": train_stats["loss_shat"],
+                "loss_r": train_stats["loss_r"],
+                "loss_rhat": train_stats["loss_rhat"],
+                "loss_u": train_stats["loss_u"],
+                "optimizer_steps": train_stats["optimizer_steps"],
+                "unseen_top1": unseen_acc,
+                "rare_unseen_top1": rare_acc,
+                "train_time_s": train_time_s,
+                "eval_time_s": eval_time_s,
+                "epoch_time_s": epoch_time_s,
+                "samples_per_sec": throughput,
+            }
+            logger.info(
+                "epoch %d/%d | lr %.2e | loss %.4f "
+                "(s %.4f, sh %.4f, r %.4f, rh %.4f, u %.4f) | "
+                "unseen %.4f | rare %.4f | "
+                "train %.1fs eval %.1fs total %.1fs | %.1f samp/s",
                 epoch + 1,
                 cfg["epochs"],
                 lr,
@@ -302,15 +315,13 @@ def main():
                 epoch_time_s,
                 throughput,
             )
-        )
-        with open(log_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(log_record, ensure_ascii=False) + "\n")
+            logf.write(json.dumps(log_record, ensure_ascii=False) + "\n")
 
-        if unseen_acc > best_unseen:
-            best_unseen = unseen_acc
-            save_path = os.path.join(cfg["save_dir"], "best_higita.pth")
-            torch.save({"model": model.state_dict(), "cfg": cfg, "split": split}, save_path)
-            print("saved best:", save_path)
+            if unseen_acc > best_unseen:
+                best_unseen = unseen_acc
+                save_path = os.path.join(cfg["save_dir"], "best_higita.pth")
+                torch.save({"model": model.state_dict(), "cfg": cfg, "split": split}, save_path)
+                logger.info("saved best unseen_top1=%.4f -> %s", unseen_acc, save_path)
 
 
 if __name__ == "__main__":

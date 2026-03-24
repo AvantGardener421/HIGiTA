@@ -12,7 +12,7 @@ def build_config():
         "charset_name": "3755",
         "profile": "conservative",  # conservative | aggressive
         "device": "cuda",
-        "num_workers": 8,
+        "num_workers": 4,
         "image_size": 128,
         "max_stroke_len": 50,
         "max_radical_len": 50,
@@ -27,6 +27,8 @@ def build_config():
         "fcc_lambda": 5.0,
         "epochs": 30,
         "grad_accum_steps": 1,
+        # None: 每 epoch 约 10 条进度；正整数: 每 N 个 batch 一条；0: 仅保留 train_one_epoch 结束汇总
+        "train_log_every_batches": None,
         "amp": True,
         "use_grad_checkpointing": False,
         "save_dir": os.path.join(root, "history", "higita_3755hwdb_1st_try"),

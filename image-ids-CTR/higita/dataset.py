@@ -125,11 +125,15 @@ def collate_higita(batch):
 
 
 def build_loader(dataset, batch_size, shuffle, num_workers):
-    return DataLoader(
-        dataset,
+    kw = dict(
+        dataset=dataset,
         batch_size=batch_size,
         shuffle=shuffle,
         num_workers=num_workers,
         pin_memory=True,
         collate_fn=collate_higita,
     )
+    if num_workers > 0:
+        kw["persistent_workers"] = True
+        kw["prefetch_factor"] = 2
+    return DataLoader(**kw)
